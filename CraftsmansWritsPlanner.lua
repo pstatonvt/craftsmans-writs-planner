@@ -135,6 +135,30 @@ local function SanitizeChars(t)
     return out
 end
 
+-- Writs handed in today, per character: [name-realm] = { [writ id] = time the daily reset clears it }.
+-- Writs are daily quests, so this backs up the game's own "completed today" flag.
+local function SanitizeDone(t, now)
+    local out, n = {}, 0
+    if type(t) ~= "table" then return out end
+    for key, list in pairs(t) do
+        if n >= MAX_CHARS then break end
+        if type(key) == "string" and type(list) == "table" then
+            local clean = {}
+            for id, untilT in pairs(list) do
+                if type(id) == "number" and ns.WRITS[id] and IsNumber(untilT)
+                    and (not now or (untilT > now and untilT <= now + 90000)) then
+                    clean[id] = untilT
+                end
+            end
+            if next(clean) then
+                out[key:sub(1, 60)] = clean
+                n = n + 1
+            end
+        end
+    end
+    return out
+end
+
 local function SanitizeDB(d, now)
     for _, key in ipairs(BOOLEANS) do
         if type(d[key]) ~= "boolean" then d[key] = DEFAULTS[key] end
@@ -149,6 +173,7 @@ local function SanitizeDB(d, now)
     d.learned = SanitizeLearned(d.learned)
     d.listings = SanitizeListings(d.listings, now)
     d.chars = SanitizeChars(d.chars)
+    d.done = SanitizeDone(d.done, now)
     if type(d.hinted) ~= "boolean" then d.hinted = nil end
 end
 
@@ -458,6 +483,53 @@ local function Availability(id)
 end
 
 -------------------------------------------------------------------------------
+-- Daily hand-ins: every writ is a daily quest (Questie's questFlags 4096), so each character
+-- can hand each writ in once per day
+-------------------------------------------------------------------------------
+-- Seconds until the daily quest reset, or nil when the client doesn't say.
+local function ResetIn()
+    local s = Call(GetQuestResetTime)
+    if IsNumber(s) and s > 0 and s <= 90000 then return s end
+    return nil
+end
+
+-- "in 5h 12m" until the daily reset, or nil when unknown.
+local function ResetText()
+    local s = ResetIn()
+    if not s then return nil end
+    local h, m = math.floor(s / 3600), math.floor((s % 3600) / 60)
+    if h > 0 then return "in " .. h .. "h " .. m .. "m" end
+    return "in " .. math.max(1, m) .. "m"
+end
+
+-- Handed in today on this character? The game's own flag first, then our record of the hand-in.
+local function DoneToday(id)
+    local w = ns.WRITS[id]
+    if not w or not db then return false end
+    local flagged = Call(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, w[1])
+    if flagged == nil then flagged = Call(IsQuestFlaggedCompleted, w[1]) end
+    if flagged == true then return true end
+    local key = CharKey()
+    local mine = key and db.done[key]
+    local untilT = mine and mine[id]
+    return untilT ~= nil and untilT > Now()
+end
+
+-- A writ was handed in: remember it until the daily reset and take it out of the trip.
+local function RecordHandIn(questID)
+    local id = WRIT_BY_QUEST[questID]
+    if not id then return false end
+    db.plan[id] = nil
+    local s, key = ResetIn(), CharKey()
+    if s and key then
+        db.done[key] = db.done[key] or {}
+        db.done[key][id] = Now() + s
+    end
+    Invalidate()
+    return true
+end
+
+-------------------------------------------------------------------------------
 -- Costing a writ
 -------------------------------------------------------------------------------
 -- What it costs to finish `writs` copies of one writ (default 1): the writ itself unless you
@@ -505,16 +577,18 @@ local companionCache = {}
 -- Other writs whose customers are on the same continent as `focus`. Same zone first, then zones
 -- with the most candidates, then by customer. Each entry: { info, reach, why, avail, count, cost }.
 -- opts.all ignores the "only listed or owned" filter; opts.cheap leaves out `cost` (the tooltip
--- only needs counts). Also returns the number of entries per zone. Results are cached briefly.
+-- only needs counts). Writs handed in today get `done` and go last in their zone. Also returns
+-- the number of entries per zone (not counting done ones) and the done ones per zone.
+-- Results are cached briefly.
 local function Companions(focus, opts)
     opts = opts or {}
     if not focus or not focus.located or focus.cont == nil then return {}, {} end
     local key = focus.id .. (opts.all and "a" or "") .. (opts.cheap and "c" or "")
     local hit = companionCache[key]
     if hit and hit.version == dataVersion and Clock() - hit.time < CACHE_SECONDS then
-        return hit.list, hit.perZone
+        return hit.list, hit.perZone, hit.doneZone
     end
-    local out, perZone = {}, {}
+    local out, perZone, doneZone = {}, {}, {}
     local faction = PlayerFaction()
     local onlyAvailable = db.onlyAvailable and not opts.all
     for _, id in ipairs(WRIT_IDS) do
@@ -529,10 +603,11 @@ local function Companions(focus, opts)
                     if onlyAvailable and avail ~= "owned" and avail ~= "listed" then keep = false end
                 end
                 if keep then
-                    local e = { info = info, reach = reach, why = why, avail = avail, count = n }
+                    local e = { info = info, reach = reach, why = why, avail = avail, count = n, done = DoneToday(id) }
                     if not opts.cheap then e.cost = Cost(info, { ownedWrit = avail == "owned" }) end
                     out[#out + 1] = e
-                    perZone[info.zone] = (perZone[info.zone] or 0) + 1
+                    local counts = e.done and doneZone or perZone
+                    counts[info.zone] = (counts[info.zone] or 0) + 1
                 end
             end
         end
@@ -541,17 +616,18 @@ local function Companions(focus, opts)
         local az, bz = a.info.zone == focus.zone, b.info.zone == focus.zone
         if az ~= bz then return az end
         if a.info.zone ~= b.info.zone then
-            local na, nb = perZone[a.info.zone], perZone[b.info.zone]
+            local na, nb = perZone[a.info.zone] or 0, perZone[b.info.zone] or 0
             if na ~= nb then return na > nb end
             return a.info.zone < b.info.zone
         end
+        if a.done ~= b.done then return b.done end
         if a.info.customer ~= b.info.customer then
             return (a.info.customer or "") < (b.info.customer or "")
         end
         return a.info.wantsName < b.info.wantsName
     end)
-    companionCache[key] = { version = dataVersion, time = Clock(), list = out, perZone = perZone }
-    return out, perZone
+    companionCache[key] = { version = dataVersion, time = Clock(), list = out, perZone = perZone, doneZone = doneZone }
+    return out, perZone, doneZone
 end
 
 -- Writs in your bags (and bank), grouped by continent then zone. Items you own are shared out
@@ -579,7 +655,7 @@ end
 local function PlannedInfos()
     local out = {}
     for _, id in ipairs(WRIT_IDS) do
-        if db.plan[id] then out[#out + 1] = Writ(id) end
+        if db.plan[id] and not DoneToday(id) then out[#out + 1] = Writ(id) end
     end
     return out
 end
@@ -1025,6 +1101,11 @@ local function AddWritLines(tt, id)
         TT(tt, "Customer: not in Questie's data yet. Read the writ (right-click it) or hand one in " ..
             "and the addon learns where it goes.", TEXT_DIM, true)
     end
+    if DoneToday(id) then
+        local when = ResetText()
+        TT(tt, "Handed in today on this character. You can hand it in again " ..
+            (when and ("after the daily reset, " .. when) or "after the daily reset") .. ".", DANGER, true)
+    end
     local c = Cost(info)
     local itemPart
     if c.need == 0 and c.qtyKnown then
@@ -1045,18 +1126,21 @@ local function AddWritLines(tt, id)
 
     if info.located and info.cont ~= nil then
         local list = Companions(info, { all = true, cheap = true })
-        local sameZone, listed, owned = 0, 0, 0
+        local sameZone, listed, owned, open = 0, 0, 0, 0
         for _, e in ipairs(list) do
-            if e.info.zone == info.zone then sameZone = sameZone + 1 end
-            if e.avail == "listed" then listed = listed + 1 elseif e.avail == "owned" then owned = owned + 1 end
+            if not e.done then
+                open = open + 1
+                if e.info.zone == info.zone then sameZone = sameZone + 1 end
+                if e.avail == "listed" then listed = listed + 1 elseif e.avail == "owned" then owned = owned + 1 end
+            end
         end
         local contName = ns.CONTINENTS[info.cont] or "this continent"
-        TT(tt, #list .. " other writs deliver in " .. contName .. ": " .. sameZone .. " in " .. info.zone ..
+        TT(tt, open .. " other writs deliver in " .. contName .. ": " .. sameZone .. " in " .. info.zone ..
             (listed > 0 and (", " .. C_GOOD .. listed .. " listed now|r") or "") ..
             (owned > 0 and (", " .. owned .. " in your bags") or ""), TEXT_MAIN, true)
         local shown = 0
         for _, e in ipairs(list) do
-            if shown >= db.tooltipNearby or e.info.zone ~= info.zone then break end
+            if shown >= db.tooltipNearby or e.info.zone ~= info.zone or e.done then break end
             shown = shown + 1
             local tag
             if e.avail == "owned" then
@@ -1211,7 +1295,8 @@ local function BuildEntries()
                 entries[#entries + 1] = { header = zone .. (cont and (C_DIM .. "  " .. cont .. "|r") or "") }
                 lastZone = zone
             end
-            entries[#entries + 1] = { info = r.info, cost = r.cost, avail = "owned", count = r.count, reach = true }
+            entries[#entries + 1] = { info = r.info, cost = r.cost, avail = "owned", count = r.count, reach = true,
+                done = DoneToday(r.info.id) }
         end
         local alts = AltWrits()
         if #alts > 0 then
@@ -1224,12 +1309,13 @@ local function BuildEntries()
     end
     local focus = focusID and Writ(focusID)
     if not focus then return entries end
-    local list, perZone = Companions(focus)
+    local list, perZone, doneZone = Companions(focus)
     local lastZone
     for _, e in ipairs(list) do
         if e.info.zone ~= lastZone then
-            local n = perZone[e.info.zone] or 0
+            local n, d = perZone[e.info.zone] or 0, doneZone[e.info.zone] or 0
             entries[#entries + 1] = { header = e.info.zone .. C_DIM .. "  " .. n .. (n == 1 and " writ" or " writs") ..
+                (d > 0 and (", " .. d .. " done today") or "") ..
                 (e.info.zone == focus.zone and ", same zone" or "") .. "|r" }
             lastZone = e.info.zone
         end
@@ -1239,7 +1325,11 @@ local function BuildEntries()
 end
 
 local function FocusHeader(f)
-    if mode == "mine" then
+    local planMode = mode ~= "mine"
+    f.focusCaption:SetShown(planMode)
+    f.focusHint:SetShown(planMode and focusID ~= nil)
+    f.focusClear:SetShown(planMode and focusID ~= nil)
+    if not planMode then
         local rows = CarriedWrits()
         local total, unpriced = 0, 0
         for _, r in ipairs(rows) do
@@ -1268,9 +1358,11 @@ local function FocusHeader(f)
     if focus.located then
         local reach = Reachable(focus)
         f.focusSub:SetText((focus.customer and (focus.customer .. ", ") or "") .. focus.zone .. " " ..
-            Coords(focus.x, focus.y) .. (reach and "" or ("  " .. C_BAD .. "hard to reach|r")))
+            Coords(focus.x, focus.y) .. (reach and "" or ("  " .. C_BAD .. "hard to reach|r")) ..
+            (DoneToday(focus.id) and ("  " .. C_BAD .. "done today|r") or ""))
     else
-        f.focusSub:SetText(C_DIM .. "Customer not known yet: read the writ or hand one in.|r")
+        f.focusSub:SetText(C_DIM .. "Customer not known yet: read the writ or hand one in.|r" ..
+            (DoneToday(focus.id) and ("  " .. C_BAD .. "done today|r") or ""))
     end
     f.focusCost:SetText(CostText(Cost(focus)))
 end
@@ -1292,13 +1384,15 @@ local function UpdateRow(r, e)
     r.bg:Show(); r.border:Show(); r.icon:Show(); r.sub:Show(); r.cost:Show()
     r:SetHeight(ROW_H - 2)
     local info = e.info
-    local planned = db.plan[info.id] and not e.alt
+    local planned = db.plan[info.id] and not e.alt and not e.done
     SetTexColor(r.bg, planned and ROW_PLANNED or ROW_BG)
-    r.check:SetShown(not e.alt)
+    r.check:SetShown(not e.alt and not e.done)
     r.checkMark:SetShown(planned and true or false)
 
     if e.alt then
         r.cost:SetText("")
+    elseif e.done then
+        r.cost:SetText(C_BAD .. "done today|r")
     elseif e.avail == "owned" then
         r.cost:SetText(e.cost.ready and (C_GOOD .. "ready|r") or (C_GOOD .. "have writ|r  " .. CostText(e.cost)))
     elseif e.avail == "listed" then
@@ -1312,7 +1406,7 @@ local function UpdateRow(r, e)
     r.title:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 6, 1)
     r.title:SetWidth(textW)
     r.title:SetFont(UI.FONT, 12, "")
-    local tc = ((e.reach == false) or e.alt) and TEXT_DIM or TEXT_MAIN
+    local tc = ((e.reach == false) or e.alt or e.done) and TEXT_DIM or TEXT_MAIN
     r.title:SetTextColor(tc[1], tc[2], tc[3])
     RequestItem(info.id)
     r.icon:SetTexture(ItemIcon(info.id))
@@ -1327,6 +1421,10 @@ local function UpdateRow(r, e)
         if e.reach == false then sub = sub .. "  " .. C_BAD .. "hard to reach|r" end
     else
         sub = "customer not known yet"
+    end
+    if e.done then
+        local when = ResetText()
+        sub = sub .. (when and ("  " .. C_DIM .. "· resets " .. when .. "|r") or "")
     end
     r.sub:SetWidth(textW)
     r.sub:SetText(sub)
@@ -1379,6 +1477,13 @@ local function LayoutRows(f)
 end
 
 local function TogglePlanned(id)
+    if not db.plan[id] and DoneToday(id) then
+        local info, when = Writ(id), ResetText()
+        Print("you've already handed in " .. (info and info.wantsName or "that writ") ..
+            " today on this character. It can go in a trip again after the daily reset" ..
+            (when and (", " .. when) or "") .. ".")
+        return
+    end
     db.plan[id] = (not db.plan[id]) or nil
     RefreshPlanner()
 end
@@ -1436,9 +1541,16 @@ local function CreatePlanner()
 
     -- The writ the plan is built around
     local head = CreateFrame("Button", nil, f)
-    head:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -70)
-    head:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -70)
-    head:SetHeight(44)
+    head:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -75)
+    head:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -75)
+    head:SetHeight(42)
+    -- Says what the box is: the writ the list below is grouped around.
+    f.focusCaption = CreateText(f, 9, ACCENT)
+    f.focusCaption:SetPoint("BOTTOMLEFT", head, "TOPLEFT", 1, 2)
+    f.focusCaption:SetText("PLANNING AROUND")
+    f.focusHint = CreateText(f, 9, TEXT_DIM, "RIGHT")
+    f.focusHint:SetPoint("BOTTOMRIGHT", head, "TOPRIGHT", -1, 2)
+    f.focusHint:SetText("click another writ to change it")
     AddBackdrop(head, ROW_BG, PANEL_BORDER)
     f.focusIcon = head:CreateTexture(nil, "ARTWORK")
     f.focusIcon:SetSize(34, 34)
@@ -1450,11 +1562,29 @@ local function CreatePlanner()
     f.focusTitle:SetWidth(LIST_W - HEAD_TEXT_LEFT - 90)
     f.focusSub = CreateText(head, 10, TEXT_DIM)
     f.focusSub:SetPoint("BOTTOMLEFT", f.focusIcon, "BOTTOMRIGHT", 8, 2)
-    f.focusSub:SetWidth(LIST_W - HEAD_TEXT_LEFT - 8)
+    f.focusSub:SetWidth(LIST_W - HEAD_TEXT_LEFT - 30)
+    -- Small x: go back to "No writ picked yet"
+    local unpick = CreateFlatButton(head, "x", 16, 16)
+    unpick:SetPoint("BOTTOMRIGHT", head, "BOTTOMRIGHT", -4, 4)
+    unpick.tooltip = "Stop planning around this writ.\nClick any writ (here, in the auction house list, " ..
+        "or Alt-click one) to pick another."
+    unpick:SetScript("OnClick", function()
+        focusID, scrollOffset = nil, 0
+        GameTooltip:Hide()
+        RefreshPlanner()
+    end)
+    f.focusClear = unpick
     head:SetScript("OnEnter", function(self)
         if mode == "plan" and focusID then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            if not pcall(GameTooltip.SetItemByID, GameTooltip, focusID) then GameTooltip:Hide() end
+            if not pcall(GameTooltip.SetItemByID, GameTooltip, focusID) then GameTooltip:SetText(ADDON_TITLE) end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("The list below is grouped around this writ.", TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3], true)
+            GameTooltip:AddLine("Click another writ to plan around it instead.", TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3], true)
+            GameTooltip:AddLine("Right-click: add to / remove from your trip", TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3])
+            GameTooltip:AddLine("Shift-click: search the AH for the writ", TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3])
+            GameTooltip:AddLine("Ctrl-click: search the AH for the item", TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3])
+            GameTooltip:Show()
         end
     end)
     head:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1531,7 +1661,10 @@ local function CreatePlanner()
             if not pcall(GameTooltip.SetItemByID, GameTooltip, e.info.id) then GameTooltip:SetText(e.info.name) end
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine("Click: plan around this writ", TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3])
-            if not e.alt then
+            if e.done then
+                GameTooltip:AddLine("Handed in today: can't be added to a trip until the daily reset",
+                    DANGER[1], DANGER[2], DANGER[3], true)
+            elseif not e.alt then
                 GameTooltip:AddLine("Right-click: add to / remove from your trip", TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3])
             end
             GameTooltip:AddLine("Shift-click: search the AH for the writ", TEXT_DIM[1], TEXT_DIM[2], TEXT_DIM[3])
@@ -1917,8 +2050,14 @@ local function PrintStatus()
         (newest and ("   last seen " .. Ago(math.max(0, Now() - newest))) or ""))
     print("  Tooltip hook: " .. Mark(hookMode) .. "   AH click hook: " .. Mark(ahHooked) ..
         "   query hook: " .. Mark(queryHooked) .. "   scan running: " .. Mark(scan ~= nil))
+    local doneN = 0
+    for _, id in ipairs(WRIT_IDS) do
+        if DoneToday(id) then doneN = doneN + 1 end
+    end
+    local when = ResetText()
     print("  Faction: " .. tostring(PlayerFaction()) .. "   in bags: " .. #CarriedWrits() ..
         " writs   in trip: " .. #PlannedInfos())
+    print("  Handed in today on this character: " .. doneN .. (when and ("   daily reset " .. when) or ""))
 end
 
 local function PrintList()
@@ -1932,7 +2071,7 @@ local function PrintList()
         local i = r.info
         print("  " .. i.wantsName .. " " .. QtyTag(i) .. ": " ..
             (i.located and ((i.customer or "?") .. ", " .. i.zone .. " " .. Coords(i.x, i.y)) or "customer unknown") ..
-            "  " .. CostText(r.cost))
+            "  " .. (DoneToday(i.id) and (C_BAD .. "done today|r") or CostText(r.cost)))
     end
 end
 
@@ -1975,7 +2114,9 @@ SlashCmdList.CRAFTSMANSWRITSPLANNER = function(msg)
     elseif cmd == "waypoints" or cmd == "way" then
         local infos = PlannedInfos()
         if #infos == 0 then
-            for _, r in ipairs(CarriedWrits()) do infos[#infos + 1] = r.info end
+            for _, r in ipairs(CarriedWrits()) do
+                if not DoneToday(r.info.id) then infos[#infos + 1] = r.info end
+            end
         end
         if #infos == 0 then Print("nothing planned and no writs in your bags.") else AddWaypoints(infos) end
     elseif cmd == "shop" then
@@ -2107,7 +2248,9 @@ local handlers = {
         if IsNumber(questID) and LearnHandIn(questID) then RefreshPlanner() end
     end,
     QUEST_TURNED_IN = function(questID)
-        if IsNumber(questID) and LearnHandIn(questID) then RefreshPlanner() end
+        if not IsNumber(questID) then return end
+        local learned = LearnHandIn(questID)
+        if RecordHandIn(questID) or learned then RefreshPlanner() end
     end,
     PLAYER_ENTERING_WORLD = function()
         Debounce("bags", 2, SaveCharacterWrits)
@@ -2140,4 +2283,5 @@ end)
 ns.Writ, ns.Companions, ns.Cost, ns.CostText, ns.Reachable = Writ, Companions, Cost, CostText, Reachable
 ns.CarriedWrits, ns.PlannedCosts, ns.AltWrits, ns.RewardText = CarriedWrits, PlannedCosts, AltWrits, RewardText
 ns.AddWritLines, ns.ReadBrowseResults, ns.LearnFromQuest, ns.LearnHandIn = AddWritLines, ReadBrowseResults, LearnFromQuest, LearnHandIn
+ns.DoneToday, ns.RecordHandIn = DoneToday, RecordHandIn
 ns.OpenPlanner, ns.MakeShoppingList, ns.AddWaypoints, ns.Listing, ns.Call = OpenPlanner, MakeShoppingList, AddWaypoints, Listing, Call

@@ -489,6 +489,99 @@ check("Call keeps values after a nil", lua.eval("function(ns) local a, b, c = ns
                                                  "return c end")(g.ADDON_NS) == 3)
 done(g)
 
+# 17. The "Plan a trip" header says what it is, and can be cleared
+lua, g = session()
+ns = g.ADDON_NS
+ns.OpenPlanner(None, "plan")
+win = g.CraftsmansWritsPlannerWindow
+title = lambda: strip(win.focusTitle.GetText(win.focusTitle))
+check("header caption reads PLANNING AROUND", win.focusCaption.IsShown(win.focusCaption)
+      and win.focusCaption.GetText(win.focusCaption) == "PLANNING AROUND")
+check("nothing picked: no clear button or change hint", title() == "No writ picked yet"
+      and not win.focusClear.IsShown(win.focusClear) and not win.focusHint.IsShown(win.focusHint))
+ns.OpenPlanner(WISDOM, "plan")
+check("writ picked: clear button and change hint shown", "Elixir of Wisdom" in title()
+      and win.focusClear.IsShown(win.focusClear) and win.focusHint.IsShown(win.focusHint))
+g.TT_LINES = lua.table()
+win.head._scripts.OnEnter(win.head)
+tip = "\n".join(L(g.TT_LINES))
+check("header tooltip explains the list is grouped around it", "grouped around this writ" in tip
+      and "Click another writ" in tip)
+win.focusClear._scripts.OnClick(win.focusClear, "LeftButton")
+check("clear button goes back to No writ picked yet", title() == "No writ picked yet"
+      and not win.focusClear.IsShown(win.focusClear))
+ns.OpenPlanner(None, "plan")
+check("opening again doesn't bring the cleared writ back", title() == "No writ picked yet")
+ns.OpenPlanner(WISDOM, "mine")
+check("My writs hides the caption, hint and clear button", not win.focusCaption.IsShown(win.focusCaption)
+      and not win.focusHint.IsShown(win.focusHint) and not win.focusClear.IsShown(win.focusClear))
+ns.OpenPlanner(None, "plan")
+check("back on Plan a trip the picked writ and caption return", "Elixir of Wisdom" in title()
+      and win.focusCaption.IsShown(win.focusCaption))
+done(g)
+
+# 18. Writs handed in today
+DAILY = """RESET = 5 * 3600 + 12 * 60
+GetQuestResetTime = function() return RESET end
+COMPLETED = {}
+C_QuestLog.IsQuestFlaggedCompleted = function(q) return COMPLETED[q] == true end
+"""
+lua, g = session(setup=DAILY)
+ns = g.ADDON_NS
+db = g.CraftsmansWritsPlannerDB
+quest = lambda id: ns.WRITS[id][1]
+db.onlyAvailable = False
+check("not done before handing in", ns.DoneToday(WISDOM) is False)
+db.plan[WISDOM] = True
+g.Fire("QUEST_TURNED_IN", quest(WISDOM))
+check("hand-in takes the writ out of the trip", db.plan[WISDOM] is None)
+mine = db.done["Tester-Testrealm"]
+check("hand-in recorded until the daily reset", mine is not None and mine[WISDOM] == g.NOW + g.RESET)
+check("done today after handing in", ns.DoneToday(WISDOM) is True)
+text = "\n".join(L(g.Hover(WISDOM)))
+check("tooltip says it was handed in today and when it resets",
+      "Handed in today on this character" in text and "in 5h 12m" in text)
+arathi = [e["info"]["id"] for e in comp(ns, ns.Writ(WISDOM)) if e["info"]["zone"] == "Arathi Highlands"]
+other = arathi[0]
+entries = comp(ns, ns.Writ(other))
+same = [e for e in entries if e["info"]["zone"] == "Arathi Highlands"]
+check("done writ is marked and listed last in its zone", same[-1]["info"]["id"] == WISDOM and same[-1]["done"] is True
+      and all(not e["done"] for e in same[:-1]))
+other_tip = "\n".join(L(g.Hover(other)))
+check("tooltip counts leave out done writs", re.search(r"%d in Arathi Highlands" % (len(same) - 1), other_tip) is not None
+      and "Elixir of Wisdom" not in other_tip.split("Arathi Highlands", 2)[-1])
+ns.OpenPlanner(other, "plan")
+win = g.CraftsmansWritsPlannerWindow
+row = next(r for r in L(win.rows) if r.IsShown(r) and r.entry and r.entry.info and r.entry.info.id == WISDOM)
+check("planner row says done today, with no trip checkbox", "done today" in strip(row.cost.GetText(row.cost))
+      and not row.check.IsShown(row.check) and "resets in 5h 12m" in strip(row.sub.GetText(row.sub)))
+head = next(r for r in L(win.rows) if r.IsShown(r) and r.entry and r.entry.header)
+check("zone header counts the done writ", "1 done today" in strip(head.entry.header))
+row._scripts.OnClick(row, "RightButton")
+check("a done writ can't be added to the trip", db.plan[WISDOM] is None
+      and any("already handed in" in x for x in chat(g)))
+row.check._scripts.OnClick(row.check)
+check("...not with the checkbox either", db.plan[WISDOM] is None)
+ns.OpenPlanner(WISDOM, "plan")
+check("focus header marks a done writ", "done today" in strip(win.focusSub.GetText(win.focusSub)))
+db.plan[LESSER_MANA] = True
+g.COMPLETED[quest(LESSER_MANA)] = True
+check("the game's own completed flag counts too", ns.DoneToday(LESSER_MANA) is True)
+check("trip leaves out writs done today", len(L(ns.PlannedCosts()[0])) == 0)
+g.RunSlash("/writs status")
+check("/writs status counts today's hand-ins", any("Handed in today on this character: 2" in x for x in chat(g)))
+saved = g.SaveVariables()
+g.NOW = g.NOW + g.RESET + 1
+g.COMPLETED[quest(LESSER_MANA)] = None
+check("after the reset it can be done again", ns.DoneToday(WISDOM) is False and ns.DoneToday(LESSER_MANA) is False)
+done(g)
+lua, g = session(setup=DAILY + "\n" + saved)
+check("record survives a reload", g.ADDON_NS.DoneToday(WISDOM) is True)
+done(g)
+lua, g = session(setup=DAILY + "\n" + saved + "\nNOW = NOW + RESET + 1")
+check("expired record dropped at login", g.CraftsmansWritsPlannerDB.done["Tester-Testrealm"] is None)
+done(g)
+
 check("no Lua errors in any session", len(all_errors) == 0)
 for e in all_errors:
     print("   ", e)

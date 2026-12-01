@@ -10,6 +10,8 @@ Hover or click a **Craftsman's Writ** and see which other writs deliver on the s
 - **Hard-to-reach customers are skipped**: writs whose customer stands in a town of the other faction aren't recommended to you (their tooltip still says where they are). Towns are found from flight masters and innkeepers only one faction can use; neutral hubs like Gadgetzan don't count. No customer known today is in one.
 - **Waypoints**: one TomTom waypoint per customer on your trip (a map pin for the first stop if you don't use TomTom), and the stops listed in chat.
 - **Auctionator shopping list** for your trip: the writs you don't have yet plus the items they ask for, minus what you own.
+- **Done today**: writs are daily quests, so each character can hand each one in once a day. Writs you've already handed in today on this character are marked "done today" in the planner and tooltips, sorted to the bottom of their zone, can't be added to a trip, and are left out of waypoints and the shopping list until the daily reset.
+- **Clear about what it's planning around**: the box at the top of Plan a trip is labelled "Planning around"; click any other writ to switch, or the small x to clear it.
 - **My writs**: every writ in your bags, by zone, with what's still to buy, plus the writs your other characters carry.
 - **Learns as you go**: nobody's data has how many items each writ wants, and Questie lacks 13 customers. When you read a writ (right-click it), the addon takes the count and the map marker from your quest log; when you hand one in, it records exactly where the customer stands. All of it is remembered account-wide. Until a count is known, the item shows as `x?` and costs are marked `+?` (priced as one item).
 
@@ -21,6 +23,7 @@ Hover or click a **Craftsman's Writ** and see which other writs deliver on the s
 | Click a writ in the auction house list | Plan a trip around it |
 | Alt-click a writ (chat, or bags away from the AH) | Plan a trip around it |
 | In the planner: click a row | Plan around that writ instead |
+| In the planner: the x on the Planning around box | Stop planning around that writ |
 | Right-click a row, or tick its box | Add to or remove from your trip |
 | Shift-click a row | Search the auction house for that writ (in Auctionator's Shopping tab if you use it) |
 | Ctrl-click a row | Search the auction house for the item it wants |
