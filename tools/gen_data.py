@@ -7,6 +7,7 @@ Run it again after Questie updates to pick up customers it didn't know before:
     python tools/gen_data.py [path to the AddOns folder]
 """
 import base64
+import math
 import collections
 import os
 import re
@@ -29,7 +30,18 @@ N_NAME, N_SPAWNS, N_ZONE, N_FRIENDLY, N_SUBNAME = 1, 7, 9, 13, 14
 O_NAME, O_SPAWNS = 1, 4
 I_NAME, I_START_QUEST = 1, 5
 
+N_FLAGS = 15
+NPC_FLAG_FLIGHT_MASTER, NPC_FLAG_INNKEEPER = 8, 128  # Questie's classic-style npcFlags on this client
+
 CONTINENT_NAMES = {0: "Eastern Kingdoms", 1: "Kalimdor"}
+
+# Writ reputation factions and the side each belongs to (client Faction table, build 1.60.1:
+# 2586 "Azeroth Commerce Authority" supplies the Alliance, 2587 "Durotar Supply and Logistics" the Horde).
+REP_SIDE = {2586: "Alliance", 2587: "Horde"}
+
+# A flight master or innkeeper that only one faction may use marks a guarded faction town, unless
+# the other faction has one within this many map units (shared neutral hubs like Gadgetzan).
+SHARED_HUB_DISTANCE = 8
 
 
 def load_records():
@@ -104,9 +116,38 @@ def first_spawn(spawns):
     return None
 
 
+def faction_towns(recs):
+    """[(zone, x, y, side, label)] for flight masters and inns only one faction can use."""
+    points = []
+    for (kind, npc_id) in recs:
+        if kind != "Npc":
+            continue
+        npc = record(recs, "Npc", npc_id)
+        flags = npc and npc.get(N_FLAGS)
+        friendly = npc and npc.get(N_FRIENDLY)
+        if not isinstance(flags, int) or friendly not in ("A", "H"):
+            continue
+        if not flags & (NPC_FLAG_FLIGHT_MASTER | NPC_FLAG_INNKEEPER):
+            continue
+        spot = first_spawn(npc.get(N_SPAWNS))
+        if not spot:
+            continue
+        name = npc.get(N_NAME) or "?"
+        label = ("flight master " + name) if flags & NPC_FLAG_FLIGHT_MASTER else name
+        points.append((spot[0], spot[1], spot[2], "Alliance" if friendly == "A" else "Horde", label))
+    towns = []
+    for p in points:
+        shared = any(q[0] == p[0] and q[3] != p[3] and math.hypot(p[1] - q[1], p[2] - q[2]) < SHARED_HUB_DISTANCE
+                     for q in points)
+        if not shared:
+            towns.append(p)
+    return sorted(towns)
+
+
 def main():
     recs = load_records()
     zones = load_zones()
+    towns = faction_towns(recs)
     writs, customers, used_zones = [], {}, set()
     missing = []
     for (kind, item_id) in sorted(recs):
@@ -184,11 +225,27 @@ def main():
     for z in sorted(used_zones):
         zname, cont = zones.get(z, ("Zone " + str(z), -1))
         lines.append("    [%d] = { %s, %d }," % (z, lua_str(zname), cont))
+    lines += [
+        "}",
+        "",
+        "-- Reputation factions writs reward, and the side that earns each",
+        "ns.REP_SIDE = { " + ", ".join("[%d] = %s" % (k, lua_str(v)) for k, v in sorted(REP_SIDE.items())) + " }",
+        "",
+        "-- [zone] = { { label, faction, x, y }, ... }: flight masters and inns only one faction can use,",
+        "-- so a guarded town of that faction. Neutral hubs with both factions' services are left out.",
+        "ns.TOWNS = {",
+    ]
+    by_zone = collections.defaultdict(list)
+    for zone, x, y, side, label in towns:
+        by_zone[zone].append((label, side, x, y))
+    for zone in sorted(by_zone):
+        entries = ", ".join("{ %s, %s, %.2f, %.2f }" % (lua_str(l), lua_str(s), x, y) for l, s, x, y in by_zone[zone])
+        lines.append("    [%d] = { %s }," % (zone, entries))
     lines += ["}", "", "ns.SEALED_WRIT = %d" % SEALED_WRIT, ""]
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))
     unknown_zones = [z for z in used_zones if z not in zones]
-    print("%d writs, %d customers, %d zones -> %s" % (len(writs), len(customers), len(used_zones), OUT))
+    print("%d writs, %d customers, %d zones, %d faction towns -> %s" % (len(writs), len(customers), len(used_zones), len(towns), OUT))
     print("no customer location (%d): %s" % (len(missing), ", ".join(missing)))
     if unknown_zones:
         print("zones without a continent:", unknown_zones)

@@ -4,14 +4,14 @@ Hover or click a **Craftsman's Writ** and see which other writs deliver on the s
 
 ## Features
 
-- **Writ tooltips** (auction house, bags, chat links): who the customer is and where they stand (zone and coordinates), the item they want with its Auctionator price and how many you already have, the reputation reward, and how many other writs deliver on the same continent, with the same-zone ones named.
-- **Trip planner**: click a writ in the auction house list (or Alt-click any writ) and the planner opens beside the auction house. It lists the other writs for that continent, same zone first, each with the writ's price plus the item's price. Tick writs to build a trip and see its total cost.
-- **Scan writs**: one click searches the auction house for every writ and remembers which are listed and at what price. Searches you do yourself are remembered too.
-- **Hard-to-reach customers are skipped**: writs whose customer stands in a town of the other faction aren't recommended to you (their tooltip still says where they are).
+- **Writ tooltips** (auction house, bags, chat links): who the customer is and where they stand (zone and coordinates), the item they want with its Auctionator price and how many you already have, your faction's reputation reward, and how many other writs deliver on the same continent, with the same-zone ones named.
+- **Trip planner**: click a writ in the auction house list (or Alt-click one) and the planner opens beside the auction house. It lists the other writs for that continent, same zone first, each with the writ's price plus the item's price. Tick writs to build a trip and see its total cost.
+- **Scan writs**: one click searches the whole auction house for writs (whatever category or filters you have selected) and remembers which are listed and at what price. Searches you do yourself are remembered too. A scan that's interrupted or doesn't finish never marks writs as sold out.
+- **Hard-to-reach customers are skipped**: writs whose customer stands in a town of the other faction aren't recommended to you (their tooltip still says where they are). Towns are found from flight masters and innkeepers only one faction can use; neutral hubs like Gadgetzan don't count. No customer known today is in one.
 - **Waypoints**: one TomTom waypoint per customer on your trip (a map pin for the first stop if you don't use TomTom), and the stops listed in chat.
 - **Auctionator shopping list** for your trip: the writs you don't have yet plus the items they ask for, minus what you own.
 - **My writs**: every writ in your bags, by zone, with what's still to buy, plus the writs your other characters carry.
-- **Learns as you go**: Questie doesn't know every writ's item count or customer. When you read a writ (right-click it), the addon takes the count and the map marker from your quest log and remembers them account-wide.
+- **Learns as you go**: nobody's data has how many items each writ wants, and Questie lacks 13 customers. When you read a writ (right-click it), the addon takes the count and the map marker from your quest log; when you hand one in, it records exactly where the customer stands. All of it is remembered account-wide. Until a count is known, the item shows as `x?` and costs are marked `+?` (priced as one item).
 
 ## Usage
 
@@ -19,10 +19,10 @@ Hover or click a **Craftsman's Writ** and see which other writs deliver on the s
 | --- | --- |
 | Hover a writ | Customer, item, price, reward and nearby writs |
 | Click a writ in the auction house list | Plan a trip around it |
-| Alt-click a writ (bags, chat, AH) | Plan a trip around it |
+| Alt-click a writ (chat, or bags away from the AH) | Plan a trip around it |
 | In the planner: click a row | Plan around that writ instead |
 | Right-click a row, or tick its box | Add to or remove from your trip |
-| Shift-click a row | Search the auction house for that writ |
+| Shift-click a row | Search the auction house for that writ (in Auctionator's Shopping tab if you use it) |
 | Ctrl-click a row | Search the auction house for the item it wants |
 
 Slash commands (`/writs`, also `/cwp`):
@@ -32,7 +32,7 @@ Slash commands (`/writs`, also `/cwp`):
 - `/writs scan`: search the auction house for writs (at the auction house)
 - `/writs waypoints`: waypoints for your trip (or for the writs in your bags)
 - `/writs shop`: Auctionator shopping list for your trip
-- `/writs learn`: read item counts and customers from your quest log
+- `/writs learn`: read item counts and customers from your quest log (also done at login)
 - `/writs list`: print the writs in your bags and where they go
 - `/writs options`, `/writs status`, `/writs minimap`, `/writs reset`, `/writs help`
 
@@ -50,7 +50,9 @@ Unzip into `World of Warcraft\_forever_\Interface\AddOns\` so that you have `Add
 
 ## Data
 
-Writs, items and customer locations come from the QuestieDB addon, extracted by `tools/gen_data.py`. Run it again after a Questie update to pick up customers Questie didn't know before. Faction towns used for the hard-to-reach check are in `Towns.lua`.
+Writs, items, customer locations and faction towns come from the QuestieDB addon, extracted by `tools/gen_data.py` into `Data.lua`. Run it again after a Questie update to pick up customers Questie didn't know before.
+
+English game clients only for now: the writ search and continent names are in English.
 
 ## Development
 

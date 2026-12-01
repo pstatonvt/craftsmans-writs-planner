@@ -1,12 +1,12 @@
 ## Interface: 16001
 ## Title: |cffff7d0aCraftsman's Writs Planner|r
 ## Notes: Hover or click a Craftsman's Writ to see which other writs deliver on the same continent, so you can buy and hand in a batch in one trip. Type /writs.
-## Version: 1.0.0
+## Version: 1.1.0
 ## Author: pstatonvt
 ## IconTexture: Interface\AddOns\CraftsmansWritsPlanner\media\icon
 ## SavedVariables: CraftsmansWritsPlannerDB
 ## OptionalDeps: Auctionator, TomTom, Questie
 
 Data.lua
-Towns.lua
+UI.lua
 CraftsmansWritsPlanner.lua

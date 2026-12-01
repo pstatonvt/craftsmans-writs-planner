@@ -292,4 +292,51 @@ ns.ZONES = {
     [16591] = { "Riverglades", 0 },
 }
 
+-- Reputation factions writs reward, and the side that earns each
+ns.REP_SIDE = { [2586] = "Alliance", [2587] = "Horde" }
+
+-- [zone] = { { label, faction, x, y }, ... }: flight masters and inns only one faction can use,
+-- so a guarded town of that faction. Neutral hubs with both factions' services are left out.
+ns.TOWNS = {
+    [3] = { { "Innkeeper Shul'kar", "Horde", 2.82, 45.86 }, { "flight master Gorrik", "Horde", 3.99, 44.78 } },
+    [4] = { { "flight master Alexandra Constantine", "Alliance", 65.54, 24.34 } },
+    [8] = { { "Innkeeper Karakul", "Horde", 45.16, 56.66 }, { "flight master Breyk", "Horde", 46.07, 54.83 } },
+    [10] = { { "Innkeeper Trelayne", "Alliance", 73.87, 44.41 }, { "flight master Felicia Maline", "Alliance", 77.49, 44.29 } },
+    [11] = { { "flight master Shellei Brondir", "Alliance", 9.49, 59.69 }, { "Innkeeper Helbrek", "Alliance", 10.70, 60.95 } },
+    [12] = { { "Innkeeper Farley", "Alliance", 43.77, 65.80 } },
+    [14] = { { "Innkeeper Grosk", "Horde", 51.51, 41.64 } },
+    [15] = { { "flight master Shardi", "Horde", 35.56, 31.88 }, { "Innkeeper Janene", "Alliance", 66.59, 45.22 }, { "flight master Baldruc", "Alliance", 67.48, 51.30 } },
+    [16] = { { "flight master Jarrodenus", "Alliance", 11.90, 77.59 }, { "Berdun Cliffbrew", "Alliance", 12.60, 77.36 }, { "flight master Kroum", "Horde", 21.96, 49.62 } },
+    [17] = { { "flight master Omusa Thunderhorn", "Horde", 44.45, 59.15 }, { "Innkeeper Byula", "Horde", 45.58, 59.04 }, { "flight master Devrak", "Horde", 51.50, 30.34 }, { "Innkeeper Boorand Plainswind", "Horde", 51.99, 29.89 } },
+    [28] = { { "flight master Bibilfaz Featherwhistle", "Alliance", 42.92, 85.06 } },
+    [33] = { { "Innkeeper Thulbek", "Horde", 31.49, 29.75 }, { "flight master Thysta", "Horde", 32.54, 29.35 } },
+    [36] = { { "Isirami Fairwind", "Alliance", 12.06, 66.36 }, { "Afsaneh Asrar", "Alliance", 17.79, 66.35 }, { "Amisi Azuregaze", "Alliance", 18.22, 66.63 } },
+    [38] = { { "flight master Thorgrum Borrelson", "Alliance", 33.94, 50.95 }, { "Innkeeper Hearthstove", "Alliance", 35.53, 48.40 } },
+    [40] = { { "Innkeeper Heather", "Alliance", 52.86, 53.71 }, { "flight master Thor", "Alliance", 56.55, 52.64 } },
+    [44] = { { "Innkeeper Brianna", "Alliance", 21.92, 44.82 }, { "flight master Ariena Stormfeather", "Alliance", 25.50, 59.41 } },
+    [45] = { { "flight master Cedrik Prose", "Alliance", 45.73, 46.10 }, { "flight master Urda", "Horde", 73.02, 32.70 }, { "Innkeeper Adegwa", "Horde", 73.84, 32.46 } },
+    [46] = { { "flight master Vahgruk", "Horde", 65.69, 24.22 }, { "flight master Borgus Stoutarm", "Alliance", 84.33, 68.33 } },
+    [47] = { { "flight master Guthrum Thunderfist", "Alliance", 11.07, 46.15 }, { "Innkeeper Thulfram", "Alliance", 14.15, 41.57 }, { "Lard", "Horde", 78.14, 81.38 }, { "flight master Gorkas", "Horde", 81.70, 81.76 } },
+    [85] = { { "Innkeeper Renee", "Horde", 61.72, 52.05 } },
+    [130] = { { "Innkeeper Bates", "Horde", 43.18, 41.28 }, { "flight master Karos Razok", "Horde", 45.62, 42.60 } },
+    [141] = { { "Innkeeper Keldamyr", "Alliance", 55.62, 59.79 }, { "flight master Vesprystus", "Alliance", 58.40, 94.02 } },
+    [148] = { { "flight master Caylais Moonfeather", "Alliance", 36.34, 45.58 }, { "Innkeeper Shaussiy", "Alliance", 37.04, 44.13 } },
+    [215] = { { "Innkeeper Kauth", "Horde", 45.93, 64.16 } },
+    [267] = { { "flight master Darla Harris", "Alliance", 49.34, 52.27 }, { "Innkeeper Anderson", "Alliance", 51.17, 58.93 }, { "flight master Zarise", "Horde", 60.14, 18.62 }, { "Innkeeper Shay", "Horde", 62.78, 19.03 } },
+    [331] = { { "flight master Andruk", "Horde", 12.24, 33.80 }, { "flight master Daelyshia", "Alliance", 34.41, 47.99 }, { "Innkeeper Kimlya", "Alliance", 36.99, 49.22 }, { "flight master Vhulgra", "Horde", 73.18, 61.59 }, { "Innkeeper Kaylisk", "Horde", 73.99, 60.65 } },
+    [357] = { { "flight master Fyldren Moonfeather", "Alliance", 30.24, 43.25 }, { "Innkeeper Shyria", "Alliance", 30.97, 43.49 }, { "Innkeeper Greul", "Horde", 74.80, 45.18 }, { "flight master Shyn", "Horde", 75.45, 44.36 }, { "flight master Thyssiana", "Alliance", 89.50, 45.85 } },
+    [361] = { { "flight master Brakkar", "Horde", 34.44, 53.96 }, { "flight master Mishellena", "Alliance", 62.49, 24.24 } },
+    [400] = { { "flight master Nyse", "Horde", 45.14, 49.11 }, { "Innkeeper Abeqwa", "Horde", 46.07, 51.52 } },
+    [405] = { { "flight master Thalon", "Horde", 21.60, 74.13 }, { "Innkeeper Sikewa", "Horde", 24.09, 68.21 }, { "flight master Baritanas Skyriver", "Alliance", 64.66, 10.54 }, { "Innkeeper Lyshaerya", "Alliance", 66.27, 6.55 } },
+    [406] = { { "Innkeeper Faralia", "Alliance", 35.79, 5.74 }, { "flight master Teloren", "Alliance", 36.44, 7.18 }, { "flight master Tharm", "Horde", 45.12, 59.84 }, { "Innkeeper Jayka", "Horde", 47.47, 62.13 } },
+    [493] = { { "flight master Faustron", "Horde", 32.09, 66.61 }, { "flight master Sindrayl", "Alliance", 48.10, 67.34 } },
+    [1497] = { { "flight master Michael Garrett", "Horde", 63.25, 48.56 }, { "Innkeeper Norman", "Horde", 67.74, 37.89 } },
+    [1519] = { { "Innkeeper Allison", "Alliance", 60.39, 75.27 }, { "flight master Dungar Longdrink", "Alliance", 71.29, 72.23 } },
+    [1537] = { { "Innkeeper Firebrew", "Alliance", 18.15, 51.45 }, { "flight master Gryth Thurden", "Alliance", 55.50, 47.74 } },
+    [1637] = { { "flight master Doras", "Horde", 45.12, 63.89 }, { "Innkeeper Gryshka", "Horde", 54.10, 68.41 } },
+    [1638] = { { "Innkeeper Pala", "Horde", 45.81, 64.71 }, { "flight master Tal", "Horde", 47.00, 49.83 } },
+    [1657] = { { "Innkeeper Saelienne", "Alliance", 67.42, 15.65 } },
+    [16591] = { { "Innkeeper Toka", "Horde", 58.02, 45.11 } },
+}
+
 ns.SEALED_WRIT = 248206
