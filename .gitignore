@@ -1,0 +1,7 @@
+.release/
+*.zip
+__pycache__/
+icon_preview.png
+Thumbs.db
+desktop.ini
+.DS_Store
