@@ -63,3 +63,7 @@ English game clients only for now: the writ search and continent names are in En
 ## License
 
 MIT
+
+## Support
+
+Enjoying it? [Buy me a coffee](https://buymeacoffee.com/pstaton)
